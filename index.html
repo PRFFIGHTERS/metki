@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fa">
+  <meta name="description" content="Метки — общая карта дорожных событий.">
+  <meta name="format-detection" content="telephone=no">
+  <title>Метки</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/styles.css?v=20261217-map-performance-2&fix=admin-marker-compass-1">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup"><div class="brand">МЕТКИ</div><div class="subtitle">Карта дорожных событий</div></div>
+      <button class="icon-button location-btn" id="locateBtn" aria-label="Моё местоположение" title="Моё местоположение">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 4.7 20.7l7.3-4.1 7.3 4.1L12 2.8Z" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </header>
+
+    <section class="view active" id="mapView" aria-label="Карта">
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-status" id="mapStatus" role="status">Загрузка карты…</div>
+        <form class="map-search" id="routeSearchForm" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+          <input id="routeSearchInput" type="search" autocomplete="off" placeholder="Улица, дом или город" aria-label="Адрес или место назначения">
+          <button type="submit" aria-label="Найти адрес"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14 0M13 6l6 6-6 6"/></svg></button>
+        </form>
+        <div class="map-search-results" id="routeSearchResults" hidden></div>
+        <button class="map-action is-collapsed" id="addMarkerBtn" type="button" aria-label="Открыть меню" aria-expanded="false">
+          <span class="map-action-menu" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+          <span class="map-action-plus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+          <span class="map-action-label">Добавить метку</span>
+        </button>
+        <button class="placement-cancel" id="cancelPlacementBtn" type="button" hidden>Отмена</button>
+        <button class="placement-confirm" id="confirmPlacementBtn" type="button" aria-label="Подтвердить точку" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+        <div class="placement-cursor" id="placementCursor" hidden aria-hidden="true"><span class="placement-cursor-pulse"></span><span class="placement-cursor-dot"></span></div>
+        <div class="map-hint" id="mapHint" hidden>Перемещайте карту, чтобы выбрать точку</div>
+        <section class="route-panel" id="routePanel" aria-label="Маршрут" hidden>
+          <div class="route-panel-head">
+            <div class="route-panel-title">
+              <div class="route-eyebrow">МАРШРУТ ДО МЕТКИ</div>
+              <div class="route-destination" id="routeDestination">Точка назначения</div>
+            </div>
+            <button class="route-close" id="closeRouteBtn" type="button" aria-label="Закрыть маршрут">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="route-stats">
+            <div class="route-stat route-time-stat">
+              <strong id="routeDuration">—</strong>
+              <span>в пути</span>
+            </div>
+            <div class="route-stat-divider"></div>
+            <div class="route-stat">
+              <strong id="routeDistance">—</strong>
+              <span>расстояние</span>
+            </div>
+          </div>
+
+        </section>
+      </div>
+
+      <section class="sheet create-sheet" id="markerSheet" aria-label="Новая метка" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-heading"><div><div class="eyebrow">НОВАЯ ПУБЛИКАЦИЯ</div><h2>Добавить метку</h2></div><div class="sheet-symbol" aria-hidden="true">🚔</div></div>
+        <label class="field-label" for="eventDescription">Описание</label>
+        <textarea id="eventDescription" maxlength="500" placeholder="Кратко опишите дорожную ситуацию…" rows="3"></textarea>
+        <div class="character-count"><span id="descriptionCount">0</span>/500</div>
+        <div class="sheet-actions">
+          <button class="secondary" id="cancelMarker">Отмена</button>
+          <button class="primary" id="saveMarker">Опубликовать</button>
+        </div>
+        <p class="hint">Не указывайте персональные данные и точное местоположение конкретных сотрудников.</p>
+      </section>
+
+      <section class="sheet detail-sheet" id="detailSheet" aria-label="Описание метки" hidden>
+        <div class="sheet-handle"></div>
+        <div class="detail-topline"><div class="detail-symbol" aria-hidden="true">🚔</div><div class="detail-heading"><div class="eyebrow">МЕТКА НА КАРТЕ</div><h2>Описание</h2></div><button class="close-sheet" id="closeDetails" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <p class="detail-description" id="detailDescription"></p>
+        <div class="detail-meta"><span class="meta-dot"></span><span id="detailTime">Недавно</span><span class="meta-separator">·</span><span>Пользовательская метка</span></div>
+        <div class="detail-actions">
+          <button class="detail-action route-action" id="buildRouteBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M8 5h11v11"/></svg>
+            <span>Построить маршрут</span>
+          </button>
+          <button class="detail-action report-action" id="reportEventBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 1c5-3 9 3 14 0v10c-5 3-9-3-14 0"/></svg>
+            <span>Пожаловаться</span>
+          </button>
+          <button class="detail-action delete-action" id="deleteEventBtn" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
+            <span>Удалить метку</span>
+          </button>
+        </div>
+      </section>
+    </section>
+
+    <section class="view chat-view" id="chatView">
+      <div class="section-heading chat-heading"><div><h1>Общий чат</h1><p>Общение участников сообщества</p></div><span class="chat-online-dot" aria-label="Общий чат"></span></div>
+      <div class="chat-notice" id="chatNotice" role="status" aria-live="polite" hidden></div>
+      <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-relevant="additions text">
+        <div class="chat-state" id="chatState">Загрузка сообщений…</div>
+      </div>
+      <form class="chat-composer" id="chatForm">
+        <textarea id="chatInput" maxlength="1000" rows="1" placeholder="Написать сообщение…" aria-label="Текст сообщения"></textarea>
+        <button class="chat-send" id="chatSend" type="submit" aria-label="Отправить сообщение" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 17 8-17 8 3-8-3-8Z"/><path d="M7 12h14"/></svg></button>
+      </form>
+    </section>
+
+    <section class="view" id="profileView">
+      <div class="section-heading"><h1>Профиль</h1><p>Ваш аккаунт Telegram</p></div>
+      <div class="profile-card">
+        <div class="avatar" id="avatar">М</div>
+        <div class="profile-name" id="profileName">Загрузка профиля…</div>
+        <div class="profile-username" id="profileUsername">Telegram</div>
+        <div class="profile-grid"><div><b id="myMarkersCount">0</b><span>Метки</span></div><div><b id="myMessagesCount">0</b><span>Мои сообщения</span></div><div><b>0</b><span>Подтверждения</span></div></div>
+      </div>
+      <div class="profile-note" id="authNote">Данные профиля загружаются из Telegram.</div>
+      <button class="profile-settings-entry" id="openSettingsBtn" type="button">
+        <span class="settings-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M18.975 9.111L19.220 9.793L21.563 9.076L21.925 10.781L21.925 13.219L21.563 14.924L19.220 14.207L18.975 14.889L18.975 14.889L18.666 15.545L20.829 16.695L19.880 18.157L18.157 19.880L16.695 20.829L15.545 18.666L14.889 18.975L14.889 18.975L14.207 19.220L14.924 21.563L13.219 21.925L10.781 21.925L9.076 21.563L9.793 19.220L9.111 18.975L9.111 18.975L8.455 18.666L7.305 20.829L5.843 19.880L4.120 18.157L3.171 16.695L5.334 15.545L5.025 14.889L5.025 14.889L4.780 14.207L2.437 14.924L2.075 13.219L2.075 10.781L2.437 9.076L4.780 9.793L5.025 9.111L5.025 9.111L5.334 8.455L3.171 7.305L4.120 5.843L5.843 4.120L7.305 3.171L8.455 5.334L9.111 5.025L9.111 5.025L9.793 4.780L9.076 2.437L10.781 2.075L13.219 2.075L14.924 2.437L14.207 4.780L14.889 5.025L14.889 5.025L15.545 5.334L16.695 3.171L18.157 4.120L19.880 5.843L20.829 7.305L18.666 8.455L18.975 9.111Z"/><circle cx="12" cy="12" r="3.25"/></svg></span>
+        <span class="settings-entry-copy"><b>Настройки</b><small>Внешний вид, карта, уведомления и аккаунт</small></span>
+        <svg class="settings-entry-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <button class="profile-settings-entry admin-entry" id="openAdminPanelBtn" type="button" hidden>
+        <span class="settings-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg></span>
+        <span class="settings-entry-copy"><b>METKI ADMIN</b><small>Панель управления приложением</small></span>
+        <svg class="settings-entry-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </section>
+
+    <section class="settings-screen" id="settingsScreen" aria-label="Настройки" hidden>
+      <header class="settings-header">
+        <button class="settings-back" id="settingsBackBtn" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div><h1>Настройки</h1><p>Управление приложением</p></div>
+      </header>
+
+      <section class="settings-group">
+        <h2>Внешний вид</h2>
+        <label class="settings-row"><span><b>Тема</b><small>Оформление приложения</small></span><select id="settingTheme"><option value="system">Система</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+        <label class="settings-row"><span><b>Компактный интерфейс</b><small>Меньше отступов и более плотные списки</small></span><input class="settings-switch" id="settingCompact" type="checkbox"></label>
+      </section>
+
+      <section class="settings-group">
+        <h2>Карта</h2>
+        <label class="settings-row"><span><b>Тип карты</b><small>Стиль дорожной карты</small></span><select id="settingMapType"><option value="auto">Автоматически</option><option value="standard">Стандартная</option><option value="navigation">Навигационная</option><option value="dark">Тёмная</option></select></label>
+        <label class="settings-row"><span><b>Показывать направление</b><small>Компас на индикаторе геопозиции</small></span><input class="settings-switch" id="settingShowDirection" type="checkbox"></label>
+        <label class="settings-row"><span><b>Автоповорот карты</b><small>Поворачивать карту по направлению движения</small></span><input class="settings-switch" id="settingAutoRotate" type="checkbox"></label>
+        <label class="settings-row"><span><b>Показывать метки</b><small>Отображать события на карте</small></span><input class="settings-switch" id="settingShowMarkers" type="checkbox"></label>
+        <label class="settings-row"><span><b>Звук новых меток</b><small>Короткий сигнал при появлении метки рядом</small></span><input class="settings-switch" id="settingMarkerSound" type="checkbox"></label>
+        <div class="settings-footnote">Геопозиция запрашивается у устройства один раз и используется автоматически после предоставления разрешения. Выключатель геолокации внутри приложения не нужен.</div>
+      </section>
+
+      <section class="settings-group">
+        <h2>Уведомления</h2>
+        <label class="settings-row"><span><b>Метки поблизости</b><small>Пока приложение открыто</small></span><input class="settings-switch" id="settingNotifyMarkers" type="checkbox"></label>
+        <label class="settings-row"><span><b>Новые сообщения</b><small>Уведомления в открытом приложении</small></span><input class="settings-switch" id="settingNotifyMessages" type="checkbox"></label>
+        <label class="settings-row"><span><b>Расстояние</b><small>Радиус поиска ближайших меток</small></span><select id="settingDistance"><option value="1">1 км</option><option value="3">3 км</option><option value="5">5 км</option><option value="10">10 км</option><option value="20">20 км</option></select></label>
+        <button class="settings-action-row" id="enableNotificationsBtn" type="button"><span><b>Разрешение на уведомления</b><small id="notificationPermissionText">Проверить разрешение устройства</small></span><span class="settings-row-arrow">›</span></button>
+        <div class="settings-footnote">Фоновые push-уведомления пока не подключены. Эти уведомления работают только во время открытого приложения. Ответы и события на маршруте появятся после внедрения соответствующих функций.</div>
+      </section>
+
+      <section class="settings-group">
+        <h2>Конфиденциальность</h2>
+        <div class="settings-info-row"><span class="settings-info-icon">⌖</span><span><b>Геопозиция</b><small>Геопозиция не сохраняется в профиле и не публикуется. При построении маршрута координаты временно передаются серверу для расчёта маршрута.</small></span></div>
+        <div class="settings-info-row"><span class="settings-info-icon">◉</span><span><b>Кто может писать</b><small>Сейчас доступен только общий чат. Личные сообщения и списки разрешённых пользователей ещё не реализованы.</small></span></div>
+        <div class="settings-info-row"><span class="settings-info-icon">◌</span><span><b>Статус онлайн</b><small>Приложение не публикует статус присутствия и не ведёт список онлайн-пользователей.</small></span></div>
+        <button class="settings-action-row" id="devicePermissionsBtn" type="button"><span><b>Разрешения устройства</b><small>Как изменить доступ к геопозиции и датчикам</small></span><span class="settings-row-arrow">›</span></button>
+      </section>
+
+      <section class="settings-group">
+        <h2>Аккаунт</h2>
+        <label class="settings-field"><span>Отображаемое имя</span><input id="settingDisplayName" maxlength="40" placeholder="Как вас показывать в чате"></label>
+        <button class="settings-primary" id="saveDisplayNameBtn" type="button">Сохранить имя</button>
+        <div class="settings-account-meta"><span>Telegram</span><b id="settingsTelegramUsername">—</b></div>
+        <div class="settings-account-meta"><span>Telegram ID</span><b id="settingsTelegramId">—</b></div>
+        <div class="settings-account-stats"><div><b id="settingsMarkerCount">0</b><span>Метки</span></div><div><b id="settingsMessageCount">0</b><span>Сообщения</span></div></div>
+        <button class="settings-action-row" id="sessionsInfoBtn" type="button"><span><b>Управление сессиями</b><small>Сессии Telegram управляются в настройках самого Telegram</small></span><span class="settings-row-arrow">›</span></button>
+        <button class="settings-danger-row" id="openDeleteAccountBtn" type="button"><span><b>Удалить аккаунт Метки</b><small>Удалит ваши метки, сообщения и данные профиля без возможности восстановления</small></span><span class="settings-row-arrow">›</span></button>
+      </section>
+
+      <section class="settings-group">
+        <h2>О приложении</h2>
+        <div class="settings-account-meta"><span>Версия</span><b id="settingsAppVersion">Проверяется…</b></div>
+        <button class="settings-action-row" id="checkUpdatesBtn" type="button"><span><b>Проверить обновления</b><small id="updateStatus">Проверить доступность сервера</small></span><span class="settings-row-arrow">›</span></button>
+        <button class="settings-action-row" id="rulesBtn" type="button"><span><b>Правила использования</b><small>Основные правила сообщества</small></span><span class="settings-row-arrow">›</span></button>
+        <button class="settings-action-row" id="privacyBtn" type="button"><span><b>Политика конфиденциальности</b><small>Какие данные использует приложение</small></span><span class="settings-row-arrow">›</span></button>
+        <form class="settings-feedback" id="settingsFeedbackForm">
+          <label><span>Сообщение об ошибке или предложение</span><select id="feedbackKind"><option value="bug">Сообщить об ошибке</option><option value="suggestion">Предложить улучшение</option></select></label>
+          <textarea id="feedbackMessage" maxlength="2000" rows="3" placeholder="Опишите подробно, что произошло или что стоит улучшить…"></textarea>
+          <button class="settings-primary" type="submit" id="sendFeedbackBtn">Отправить</button>
+          <p id="feedbackStatus" role="status"></p>
+        </form>
+      </section>
+      <p class="settings-footer">МЕТКИ · Карта дорожных событий</p>
+    </section>
+
+    <dialog class="settings-dialog" id="settingsInfoDialog">
+      <div class="settings-dialog-content"><h2 id="settingsDialogTitle">Информация</h2><p id="settingsDialogText"></p><button class="settings-primary" id="closeSettingsDialog" type="button">Понятно</button></div>
+    </dialog>
+    <dialog class="settings-dialog" id="deleteAccountDialog">
+      <form method="dialog" class="settings-dialog-content" id="deleteAccountForm">
+        <h2>Удалить аккаунт?</h2>
+        <p>Будут безвозвратно удалены ваш профиль, опубликованные метки и сообщения в общем чате. Это действие нельзя отменить.</p>
+        <label class="settings-field"><span>Введите DELETE для подтверждения</span><input id="deleteAccountConfirmation" autocomplete="off" placeholder="DELETE"></label>
+        <div class="settings-dialog-actions"><button class="settings-secondary" value="cancel" type="submit">Отмена</button><button class="settings-danger-button" id="confirmDeleteAccountBtn" value="default" type="button">Удалить навсегда</button></div>
+      </form>
+    </dialog>
+
+    <nav class="tabbar" aria-label="Основная навигация">
+      <button class="tab active" data-tab="mapView"><svg viewBox="0 0 24 24"><path d="M3 6.5 9 3l6 3 6-3v14.5L15 21l-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg><span>Карта</span></button>
+      <button class="tab" data-tab="chatView"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9a2.5 2.5 0 0 1-2.5 2.5H9l-5 4Z"/><path d="M8 8h8M8 12h5"/></svg><span>Чат</span></button>
+      <button class="tab" data-tab="profileView"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span>Профиль</span></button>
+    </nav>
+  </main>
+  <script src="/app.js?v=20261217-marker-viewport-2" type="module"></script>
+  <script src="/settings.js?v=20261217-back-navigation-1" type="module"></script>
+  <script src="/admin-entry.js?v=20261217-admin-marker-compass-1" type="module"></script>
+</body>
+</html>
