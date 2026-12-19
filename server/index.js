@@ -142,9 +142,13 @@ async function configureTelegramWebhook() {
   const target = getTelegramWebhookTarget(baseUrl);
   const bot = await telegramApi('getMe');
   if (bot?.is_bot !== true) throw new Error('Configured Telegram token does not identify a bot.');
+  console.log('[telegram] Bot identity verified:', bot.username ? '@' + bot.username : String(bot.id));
   const current = await telegramApi('getWebhookInfo');
+  if (current?.last_error_message) {
+    console.warn('[telegram] Last webhook delivery error:', current.last_error_message);
+  }
   if (current?.url === target) {
-    console.log('[telegram] Existing webhook matches this application.');
+    console.log('[telegram] Existing webhook matches this application; pending updates:', Number(current.pending_update_count || 0));
     return;
   }
   if (current?.url) {
@@ -154,7 +158,10 @@ async function configureTelegramWebhook() {
   await telegramApi('setWebhook', { url: target, secret_token: secret, allowed_updates: ['message'] });
   const verified = await telegramApi('getWebhookInfo');
   if (verified?.url !== target) throw new Error('Telegram did not confirm the configured webhook URL.');
-  console.log('[telegram] Webhook configured and verified.');
+  if (verified?.last_error_message) {
+    console.warn('[telegram] Last webhook delivery error:', verified.last_error_message);
+  }
+  console.log('[telegram] Webhook configured and verified; pending updates:', Number(verified.pending_update_count || 0));
 }
 
 const server = http.createServer(async (req, res) => {
