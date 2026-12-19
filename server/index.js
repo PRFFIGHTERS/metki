@@ -4,6 +4,7 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateTelegramInitData } from './telegram-auth.js';
 import { normalizeEventMarkers } from '../public/event-markers.js';
+import { serializePublicEvent, serializePublicMessage } from './public-data.js';
 import { handleAdminRequest, isAdminTelegramId, isOwnerTelegramId, getMetkiSystemSettings, getMetkiUserRestriction } from './admin.js';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
@@ -140,7 +141,8 @@ const server = http.createServer(async (req, res) => {
         limit: '1000'
       });
       const rows = await supabaseRequest('metki_events?' + params.toString());
-      const events = normalizeEventMarkers(rows);
+      const viewer = authenticate(req.headers['x-telegram-init-data']);
+      const events = normalizeEventMarkers(rows).map((event) => serializePublicEvent(event, viewer?.id));
       if (events.length !== (Array.isArray(rows) ? rows.length : 0)) {
         console.warn('[events] Ignored invalid event rows:', {
           returned: Array.isArray(rows) ? rows.length : 0,
@@ -516,7 +518,8 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
       });
       const createdEvent = rows?.[0];
       if (!createdEvent?.id) throw new Error('Supabase не вернул созданную метку после INSERT.');
-      return send(res, 201, { event: createdEvent });
+      const publicEvent = serializePublicEvent(createdEvent, user.id);
+      return send(res, 201, { event: publicEvent });
     } catch (error) { return fail(res, error, 'Не удалось сохранить метку.'); }
   }
 
@@ -530,7 +533,7 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
       const systemSettings = await getMetkiSystemSettings(supabaseRequest);
       if (systemSettings.maintenanceMode || !systemSettings.chatEnabled) return send(res, 503, { error: 'Общий чат временно отключён.' });
       const rows = await supabaseRequest('metki_chat_messages?select=id,author_telegram_id,author_name,author_username,author_photo_url,message,created_at&deleted_at=is.null&order=created_at.desc&limit=80');
-      return send(res, 200, { messages: (rows || []).reverse() });
+      return send(res, 200, { messages: (rows || []).reverse().map((message) => serializePublicMessage(message, user.id)) });
     } catch (error) { return fail(res, error, 'Не удалось загрузить сообщения.'); }
   }
 
@@ -566,7 +569,7 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
       const systemSettings = await getMetkiSystemSettings(supabaseRequest);
       if (systemSettings.maintenanceMode || !systemSettings.chatEnabled) return send(res, 503, { error: 'Общий чат временно отключён.' });
       const rows = await supabaseRequest('metki_chat_messages?select=id,author_telegram_id,author_name,author_username,author_photo_url,message,created_at&deleted_at=is.null&order=created_at.desc&limit=80');
-      return send(res, 200, { messages: (rows || []).reverse() });
+      return send(res, 200, { messages: (rows || []).reverse().map((message) => serializePublicMessage(message, user.id)) });
     } catch (error) { return fail(res, error, 'Не удалось загрузить сообщения.'); }
   }
 
@@ -595,7 +598,7 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
           message
         })
       });
-      return send(res, 201, { message: rows?.[0] });
+      return send(res, 201, { message: rows?.[0] ? serializePublicMessage(rows[0], user.id) : null });
     } catch (error) { return fail(res, error, 'Не удалось отправить сообщение.'); }
   }
 

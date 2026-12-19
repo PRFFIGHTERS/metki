@@ -369,7 +369,7 @@ function renderProfile(user) {
 
 function updateMyMarkerCount() {
   if (!state.user) return;
-  $('myMarkersCount').textContent = String(state.events.filter((event) => String(event.author_telegram_id) === String(state.user.id)).length);
+  $('myMarkersCount').textContent = String(state.events.filter((event) => event.is_own === true).length);
 }
 
 function openDetails(event) {
@@ -378,7 +378,7 @@ function openDetails(event) {
   state.selectedEvent = event;
   $('detailDescription').textContent = event.description || 'Описание отсутствует.';
   $('detailTime').textContent = formatTime(event.created_at);
-  const ownEvent = String(event.author_telegram_id) === String(currentTelegramId());
+  const ownEvent = event.is_own === true;
   const canAct = Boolean(tg?.initData);
   const reportButton = $('reportEventBtn');
   const deleteButton = $('deleteEventBtn');
@@ -591,7 +591,7 @@ async function loadEvents() {
   try {
     const response = await fetch('/api/events', {
       cache: 'no-store',
-      headers: { accept: 'application/json' }
+      headers: { accept: 'application/json', 'x-telegram-init-data': tg?.initData || '' }
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
@@ -1556,7 +1556,7 @@ $('saveMarker').addEventListener('click', async () => {
 
 function createChatMessageElement(item) {
   const row = document.createElement('article');
-  const ownMessage = String(item.author_telegram_id) === String(currentTelegramId());
+  const ownMessage = item.is_own === true;
   row.className = 'chat-message' + (ownMessage ? ' own' : '');
   row.dataset.messageId = String(item.id);
 
@@ -1655,7 +1655,7 @@ function formatChatTime(value) {
 
 async function deleteChatMessage(messageId, button) {
   const item = state.chatMessages.find((message) => message.id === messageId);
-  if (!item || String(item.author_telegram_id) !== String(currentTelegramId()) || item.deleted_at) return;
+  if (!item || item.is_own !== true || item.deleted_at) return;
   if (!window.confirm('Удалить это сообщение для всех участников чата?')) return;
   button.disabled = true;
   try {
@@ -1668,7 +1668,7 @@ async function deleteChatMessage(messageId, button) {
     if (!response.ok) throw new Error(data.error || 'Не удалось удалить сообщение.');
     const updated = state.chatMessages.filter((message) => message.id !== messageId);
     renderChatMessages(updated, true);
-    const myMessages = updated.filter((message) => String(message.author_telegram_id) === String(currentTelegramId())).length;
+    const myMessages = updated.filter((message) => message.is_own === true).length;
     if ($('myMessagesCount')) $('myMessagesCount').textContent = String(myMessages);
     showStatus('Сообщение исчезло у всех участников');
   } catch (error) {
@@ -1702,12 +1702,12 @@ async function loadChatMessages() {
     const previousMessageIds = new Set(state.chatMessages.map((item) => item.id));
     const newMessages = state.chatHasLoaded
       ? incomingMessages.filter((item) => !previousMessageIds.has(item.id)
-        && String(item.author_telegram_id) !== String(currentTelegramId()))
+        && item.is_own !== true)
       : [];
     renderChatMessages(incomingMessages);
     state.chatHasLoaded = true;
     if (newMessages.length) window.dispatchEvent(new CustomEvent('metki:new-messages', { detail: { messages: newMessages } }));
-    const myMessages = state.chatMessages.filter((item) => String(item.author_telegram_id) === String(currentTelegramId())).length;
+    const myMessages = state.chatMessages.filter((item) => item.is_own === true).length;
     if ($('myMessagesCount')) $('myMessagesCount').textContent = String(myMessages);
     state.chatAuthError = false;
     setChatNotice('');
@@ -1756,7 +1756,7 @@ $('chatForm').addEventListener('submit', async (event) => {
     input.style.height = 'auto';
     const updated = [...state.chatMessages.filter((item) => item.id !== data.message.id), data.message];
     renderChatMessages(updated, false);
-    const myMessages = updated.filter((item) => String(item.author_telegram_id) === String(currentTelegramId())).length;
+    const myMessages = updated.filter((item) => item.is_own === true).length;
     if ($('myMessagesCount')) $('myMessagesCount').textContent = String(myMessages);
     setChatNotice('');
   } catch (error) {
