@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { validateTelegramInitData } from './telegram-auth.js';
+import { validateTelegramInitData } from '../server/telegram-auth.js';
 
 const token = 'test-bot-token';
 function signedInitData(user, authDate = Math.floor(Date.now() / 1000)) {

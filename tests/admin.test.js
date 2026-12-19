@@ -6,7 +6,7 @@ import {
   isOwnerTelegramId,
   parseAdminTelegramIds,
   sanitizeMetkiAdminSettings,
-} from './admin.js';
+} from '../server/admin.js';
 
 test('admin allowlist parses numeric Telegram IDs, removes duplicates and ignores invalid tokens', () => {
   assert.deepEqual(parseAdminTelegramIds('123, 456;123\nabc -1 0'), ['123', '456', '0']);
