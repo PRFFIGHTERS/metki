@@ -53,12 +53,13 @@ function card(title, meta, body) {
   if (body) article.append(node('p', 'record-message', body));
   return article;
 }
-function renderList(container, items, renderItem, emptyText = 'Записей пока нет.') {
-  container.replaceChildren();
+function renderList(container, items, renderItem, emptyText = 'Записей пока нет.', append = false) {
+  if (!append) container.replaceChildren();
   if (!Array.isArray(items) || !items.length) {
-    container.append(node('div', 'empty-state', emptyText));
+    if (!append) container.append(node('div', 'empty-state', emptyText));
     return;
   }
+  if (!append) container.querySelector('.empty-state')?.remove();
   for (const item of items) container.append(renderItem(item));
 }
 function appendActions(target, buttons) {
@@ -133,7 +134,7 @@ async function loadPage(page, reset = false) {
         const controls = ['new','reviewing','resolved','rejected'].map((status) => actionButton(({new:'Новая',reviewing:'В работе',resolved:'Решена',rejected:'Отклонить'})[status], 'feedback-status', { id: item.id, status }));
         appendActions(entry, controls);
         return entry;
-      }, 'Обращений нет.');
+      }, 'Обращений нет.', state.offset > 0);
       $('feedbackMore').hidden = feedback.length < 40;
     } else if (page === 'reports') {
       const { reports = [] } = await api('/api/admin/reports/list', {}, queryFor(page));
@@ -145,7 +146,7 @@ async function loadPage(page, reset = false) {
           actionButton('Отклонить жалобу', 'report-update', { eventId: item.event_id, reporterId: item.reporter_telegram_id, mode: 'dismiss' })
         ]);
         return entry;
-      }, 'Жалоб нет.');
+      }, 'Жалоб нет.', state.offset > 0);
       $('reportsMore').hidden = reports.length < 40;
     } else if (page === 'events') {
       const { events = [] } = await api('/api/admin/events/list', {}, queryFor(page));
@@ -155,7 +156,7 @@ async function loadPage(page, reset = false) {
           appendActions(entry, [actionButton(item.status === 'active' ? 'Скрыть' : 'Восстановить', 'event-status', { id: item.id, status: item.status === 'active' ? 'hidden' : 'active' }, item.status === 'active' ? 'danger' : 'secondary')]);
         }
         return entry;
-      }, 'Метки не найдены.');
+      }, 'Метки не найдены.', state.offset > 0);
       $('eventsMore').hidden = events.length < 40;
     } else if (page === 'users') {
       const { users = [] } = await api('/api/admin/users/list', {}, queryFor(page));
@@ -166,7 +167,7 @@ async function loadPage(page, reset = false) {
           'Метки: ' + item.marker_count + ' · Сообщения: ' + item.message_count + ' · Обращения: ' + item.feedback_count);
         appendActions(entry, [actionButton('Открыть профиль', 'user-detail', { id: item.telegram_id })]);
         return entry;
-      }, 'Пользователей не найдено.');
+      }, 'Пользователей не найдено.', state.offset > 0);
       $('usersMore').hidden = users.length < 40;
     } else if (page === 'chat') {
       const { messages = [] } = await api('/api/admin/chat/list', {}, queryFor(page));
@@ -174,7 +175,7 @@ async function loadPage(page, reset = false) {
         const entry = card(item.author_name, formatDate(item.created_at) + ' · ' + (item.deleted_at ? 'Удалено' : 'Активно'), item.message);
         if (!item.deleted_at) appendActions(entry, [actionButton('Удалить у всех', 'chat-delete', { id: item.id }, 'danger')]);
         return entry;
-      }, 'Сообщений нет.');
+      }, 'Сообщений нет.', state.offset > 0);
       $('chatMore').hidden = messages.length < 40;
     } else if (page === 'system') {
       const { settings = {} } = await api('/api/admin/system/settings');
@@ -187,7 +188,7 @@ async function loadPage(page, reset = false) {
       $('systemSavedAt').textContent = 'Настройки загружены с сервера';
     } else if (page === 'audit') {
       const { entries = [] } = await api('/api/admin/audit/list', {}, queryFor(page));
-      renderList($('auditList'), entries, (item) => card(item.action, formatDate(item.created_at) + ' · ' + (item.actor?.username ? '@' + item.actor.username : item.actor_telegram_id), item.entity_type + (item.entity_id ? ' · ' + item.entity_id : '') + ' · ' + JSON.stringify(item.details || {})), 'Записей журнала нет.');
+      renderList($('auditList'), entries, (item) => card(item.action, formatDate(item.created_at) + ' · ' + (item.actor?.username ? '@' + item.actor.username : item.actor_telegram_id), item.entity_type + (item.entity_id ? ' · ' + item.entity_id : '') + ' · ' + JSON.stringify(item.details || {})), 'Записей журнала нет.', state.offset > 0);
       $('auditMore').hidden = entries.length < 40;
     }
     state.loaded = true;
@@ -304,6 +305,12 @@ document.addEventListener('click', async (event) => {
     }
   } catch (error) { toast(error.message, true); }
 });
+for (const [id, page] of [
+  ['feedbackSearch', 'feedback'], ['feedbackStatus', 'feedback'], ['feedbackKind', 'feedback'],
+  ['reportStatus', 'reports'], ['eventsSearch', 'events'], ['eventsStatus', 'events'], ['usersSearch', 'users']
+]) {
+  $(id).addEventListener('change', () => loadPage(page, true));
+}
 $('refreshPage').addEventListener('click', () => loadPage(currentPage, true));
 $('closeAdmin').addEventListener('click', () => { window.location.assign('/'); });
 $('dialogClose').addEventListener('click', () => $('detailDialog').close());
