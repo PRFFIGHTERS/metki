@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { validateTelegramInitData } from './telegram-auth.js';
 import { normalizeEventMarkers } from '../public/event-markers.js';
 import { serializePublicEvent, serializePublicMessage } from './public-data.js';
+import { buildSoftDeleteMessagePatch } from './chat.js';
 import { verifyTelegramWebhookSecret, getTelegramWebhookTarget, createTelegramStartMessage, isTelegramStartCommand } from './telegram-webhook.js';
 import { handleAdminRequest, isAdminTelegramId, isOwnerTelegramId, getMetkiSystemSettings, getMetkiUserRestriction } from './admin.js';
 
@@ -632,13 +633,15 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
       const restriction = await getMetkiUserRestriction(user.id, supabaseRequest);
       if (restriction) return send(res, 403, { error: restriction.message, code: restriction.code });
       if (!isUuid(body.messageId)) return send(res, 400, { error: 'Некорректное сообщение.' });
+      const patch = buildSoftDeleteMessagePatch();
       const rows = await supabaseRequest(
         'metki_chat_messages?id=eq.' + encodeURIComponent(body.messageId)
           + '&author_telegram_id=eq.' + encodeURIComponent(user.id)
           + '&deleted_at=is.null',
         {
-          method: 'DELETE',
-          headers: { prefer: 'return=representation' }
+          method: patch.method,
+          headers: patch.headers,
+          body: JSON.stringify(patch.body)
         }
       );
       if (!rows?.length) return send(res, 404, { error: 'Сообщение не найдено или уже удалено.' });
