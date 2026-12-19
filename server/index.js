@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { validateTelegramInitData } from './telegram-auth.js';
 import { normalizeEventMarkers } from '../public/event-markers.js';
 import { serializePublicEvent, serializePublicMessage } from './public-data.js';
+import { verifyTelegramWebhookSecret, getTelegramWebhookTarget, createTelegramStartMessage, isTelegramStartCommand } from './telegram-webhook.js';
 import { handleAdminRequest, isAdminTelegramId, isOwnerTelegramId, getMetkiSystemSettings, getMetkiUserRestriction } from './admin.js';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
@@ -108,8 +109,93 @@ const getMetkiProfile = async (telegramId) => {
   return rows?.[0] || {};
 };
 
+
+async function telegramApi(method, payload) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error('Telegram bot token is not configured.');
+  const url = 'https://api.telegram.org/bot' + token + '/' + method;
+  const response = await fetch(url, payload
+    ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) }
+    : { method: 'GET', signal: AbortSignal.timeout(10000) });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) {
+    throw new Error('Telegram API ' + method + ' failed (HTTP ' + response.status + ').');
+  }
+  return result.result;
+}
+
+async function processTelegramUpdate(update) {
+  const message = update?.message;
+  if (!message || message.chat?.type !== 'private' || !isTelegramStartCommand(message.text)) return;
+  await telegramApi('sendMessage', createTelegramStartMessage(message.chat.id, process.env.PUBLIC_BASE_URL));
+}
+
+async function configureTelegramWebhook() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const baseUrl = process.env.PUBLIC_BASE_URL;
+  if (!token || !secret || !baseUrl) {
+    console.warn('[telegram] Bot token, webhook secret or PUBLIC_BASE_URL is missing; webhook setup skipped.');
+    return;
+  }
+  const target = getTelegramWebhookTarget(baseUrl);
+  const bot = await telegramApi('getMe');
+  if (bot?.is_bot !== true) throw new Error('Configured Telegram token does not identify a bot.');
+  const current = await telegramApi('getWebhookInfo');
+  if (current?.url === target) {
+    console.log('[telegram] Existing webhook matches this application.');
+    return;
+  }
+  if (current?.url) {
+    console.warn('[telegram] An existing webhook points to a different endpoint; it was left unchanged.');
+    return;
+  }
+  await telegramApi('setWebhook', { url: target, secret_token: secret, allowed_updates: ['message'] });
+  const verified = await telegramApi('getWebhookInfo');
+  if (verified?.url !== target) throw new Error('Telegram did not confirm the configured webhook URL.');
+  console.log('[telegram] Webhook configured and verified.');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+
+  if (req.method === 'POST' && url.pathname === '/api/telegram/webhook') {
+    const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (!expectedSecret) return send(res, 503, { error: 'Telegram webhook is not configured.' });
+    if (!verifyTelegramWebhookSecret(req.headers['x-telegram-bot-api-secret-token'], expectedSecret)) {
+      return send(res, 401, { error: 'Unauthorized webhook request.' });
+    }
+    try {
+      const update = await readJson(req, 65536);
+      const updateId = Number(update?.update_id);
+      if (!Number.isSafeInteger(updateId) || updateId < 0) return send(res, 400, { error: 'Invalid Telegram update.' });
+      const claimed = await supabaseRequest('metki_telegram_updates?on_conflict=update_id', {
+        method: 'POST',
+        headers: { prefer: 'resolution=ignore-duplicates,return=representation' },
+        body: JSON.stringify({ update_id: updateId, status: 'processing' })
+      });
+      if (!claimed?.length) return send(res, 200, { ok: true, duplicate: true });
+      try {
+        await processTelegramUpdate(update);
+        await supabaseRequest('metki_telegram_updates?update_id=eq.' + updateId, {
+          method: 'PATCH',
+          headers: { prefer: 'return=minimal' },
+          body: JSON.stringify({ status: 'processed', processed_at: new Date().toISOString() })
+        });
+      } catch (error) {
+        try {
+          await supabaseRequest('metki_telegram_updates?update_id=eq.' + updateId + '&status=eq.processing', {
+            method: 'DELETE', headers: { prefer: 'return=minimal' }
+          });
+        } catch { /* allow Telegram retry even if cleanup is temporarily unavailable */ }
+        throw error;
+      }
+      return send(res, 200, { ok: true });
+    } catch (error) {
+      console.error('[telegram-webhook] Update processing failed:', error.message);
+      return send(res, error.status || 500, { error: error.status ? error.message : 'Webhook processing failed.' });
+    }
+  }
 
   if (await handleAdminRequest(req, res, { url, authenticate, readJson, send, supabaseRequest, fail })) return;
 
@@ -616,4 +702,9 @@ if (req.method === 'POST' && url.pathname === '/api/route') {
   }
 });
 
-server.listen(port, '0.0.0.0', () => console.log('МЕТКИ listening on ' + port));
+server.listen(port, '0.0.0.0', () => {
+  console.log('МЕТКИ listening on ' + port);
+  configureTelegramWebhook().catch((error) => {
+    console.error('[telegram] Webhook verification/setup failed:', error.message);
+  });
+});
