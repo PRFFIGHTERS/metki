@@ -113,11 +113,21 @@ const server = http.createServer(async (req, res) => {
   if (await handleAdminRequest(req, res, { url, authenticate, readJson, send, supabaseRequest, fail })) return;
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
-    return send(res, 200, {
-      ok: true, app: 'metki', version: '0.1.0',
-      databaseConfigured: supabaseReady(),
-      telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN)
-    });
+    const telegramConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN);
+    try {
+      const rows = await supabaseRequest('metki_app_settings?select=id&id=eq.1&limit=1');
+      const databaseReady = Array.isArray(rows) && rows.length === 1;
+      const ok = databaseReady && telegramConfigured;
+      return send(res, ok ? 200 : 503, {
+        ok, app: 'metki', version: '0.1.0',
+        checks: { database: databaseReady ? 'ok' : 'failed', telegram: telegramConfigured ? 'configured' : 'missing' }
+      });
+    } catch {
+      return send(res, 503, {
+        ok: false, app: 'metki', version: '0.1.0',
+        checks: { database: 'failed', telegram: telegramConfigured ? 'configured' : 'missing' }
+      });
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/events') {

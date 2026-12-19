@@ -395,6 +395,9 @@ export async function handleAdminRequest(req, res, dependencies) {
       const existing = await loadProfiles([body.telegramId], supabaseRequest);
       if (!existing.has(String(body.telegramId))) { send(res, 404, { error: 'Пользователь не найден.' }); return true; }
       const makeAdmin = body.action === 'grant';
+      if (makeAdmin && (body.confirmation !== 'MAKE_ADMIN' || body.confirmationAgain !== 'MAKE_ADMIN')) {
+        send(res, 400, { error: 'Назначение администратора требует двух отдельных подтверждений.' }); return true;
+      }
       await supabaseRequest('metki_profiles?telegram_id=eq.' + encodeURIComponent(body.telegramId), {
         method: 'PATCH', headers: { prefer: 'return=minimal' },
         body: JSON.stringify({ is_admin: makeAdmin, updated_at: nowIso() }),
