@@ -9,7 +9,7 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: 22.0.0
+        value: 22.24.0
       - key: NODE_ENV
         value: production
       - key: PUBLIC_BASE_URL
